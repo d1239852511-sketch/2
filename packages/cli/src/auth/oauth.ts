@@ -899,13 +899,22 @@ export async function persistVerifiedOAuthSession(
   tokens: OAuthTokens,
   user: StoredUserInfo,
   expected?: string,
-  opts: { signal?: AbortSignal; priorOAuth?: OAuthTokens } = {},
+  opts: {
+    signal?: AbortSignal;
+    priorOAuth?: OAuthTokens;
+    verifyOwnership?: () => Promise<boolean>;
+  } = {},
 ): Promise<string> {
   const loginId = randomUUID();
   const fence = oauthSignInFence(expected ?? (await storeGeneration()), opts.priorOAuth);
   await updateStore(
     fence,
-    (read) => verifiedSession({ ...tokens, login_id: loginId }, user, read),
+    async (read) => {
+      if (opts.verifyOwnership && !(await opts.verifyOwnership())) {
+        throw ErrLoginChanged();
+      }
+      return verifiedSession({ ...tokens, login_id: loginId }, user, read);
+    },
     undefined,
     opts,
   );

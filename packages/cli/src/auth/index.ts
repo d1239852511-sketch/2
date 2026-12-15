@@ -3,7 +3,7 @@
  * commands consume today. Internal types stay in their source files.
  */
 
-export { ErrInvalidStore, ErrLoginChanged, isAuthError } from "./errors.js";
+export { ErrInvalidStore, isAuthError } from "./errors.js";
 
 export {
   clearOAuth,
@@ -15,6 +15,7 @@ export {
   readStoreSnapshotOrCorrupt,
   sameLogoutEpoch,
   sameOAuthSession,
+  storeGeneration,
   updateStore,
 } from "./store.js";
 export type {
@@ -26,7 +27,7 @@ export type {
   StoredUserInfo,
 } from "./store.js";
 
-export { isUserInfoEmpty, loadUserInfo, userDisplayName } from "./user.js";
+export { loadUserInfo, userDisplayName, withUserInfo } from "./user.js";
 
 export { configDir, credentialPath } from "./paths.js";
 
@@ -50,6 +51,8 @@ export {
 export type { IssuedDeviceAuthorization } from "./oauth.js";
 export {
   clearPendingDeviceLogin,
+  ownsPendingDeviceLogin,
   readPendingDeviceLogin,
   savePendingDeviceLogin,
+  type PendingDeviceLogin,
 } from "./devicePending.js";
