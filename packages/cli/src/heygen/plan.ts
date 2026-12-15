@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { AuthClient } from "../auth/client.js";
 import { persistFreshOAuth, revokeTokens, startAuthorizationCodeFlow } from "../auth/oauth.js";
 import { envCredentialVar, resolveCredential } from "../auth/resolver.js";
-import { storeGeneration } from "../auth/store.js";
+import { readStoreSnapshot } from "../auth/store.js";
 import { refreshIfNeeded, resolveCloudAuthHeaders, resolveCloudBaseUrl } from "../cloud/auth.js";
 import { trackBillingCheckoutReturnRefused } from "../telemetry/events.js";
 import { normalizeSkillSlug } from "../telemetry/skill.js";
@@ -99,7 +99,9 @@ export async function signInToOwnSpace(
 ): Promise<boolean> {
   const credential = await refreshIfNeeded(await resolveCredential());
   if (credential.type !== "oauth" || envCredentialVar(credential.source)) return false;
-  const started = credential.storeGeneration ?? (await storeGeneration());
+  const snapshot = await readStoreSnapshot();
+  const started = credential.storeGeneration ?? snapshot.generation;
+  const priorOAuth = snapshot.generation === started ? snapshot.store.credentials.oauth : undefined;
   const { username } = await new AuthClient().getCurrentUser(credential);
   if (!username) return false;
   const { tokens } = await startAuthorizationCodeFlow({
@@ -110,7 +112,10 @@ export async function signInToOwnSpace(
   });
   try {
     stop.throwIfAborted();
-    await persistFreshOAuth(tokens, started, { signal: stop });
+    await persistFreshOAuth(tokens, started, {
+      signal: stop,
+      ...(priorOAuth ? { priorOAuth } : {}),
+    });
   } catch (err) {
     await revokeTokens(tokens.access_token, { token_type_hint: "access_token" });
     if (tokens.refresh_token) {

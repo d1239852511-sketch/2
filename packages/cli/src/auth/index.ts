@@ -11,7 +11,7 @@ export {
   hasPreservedUnknownData,
   isHeaderSafe,
   pinOAuthLoginId,
-  readStore,
+  readStoreSnapshot,
   readStoreSnapshotOrCorrupt,
   sameOAuthSession,
   updateStore,

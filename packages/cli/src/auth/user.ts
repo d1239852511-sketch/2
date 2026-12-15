@@ -61,17 +61,31 @@ function combineName(first?: string, last?: string): string {
   return first || last || "";
 }
 
-/**
- * Persist the friendly-display block, preserving any co-located api_key /
- * oauth blocks and unknown/foreign keys. An all-empty `StoredUserInfo`
- * is a no-op (the caller should typically gate on `isUserInfoEmpty`
- * before calling, but we guard here too so a failed probe can't blank an
- * existing block by accident).
- *
- * A broken pre-existing file surfaces as a thrown `ErrInvalidStore` from
- * `readStore` — callers treat persistence as best-effort and warn rather
- * than fail the login.
- */
+export function withUserInfo(credentials: Credentials, info: StoredUserInfo): Credentials {
+  const next: Credentials = { ...credentials };
+  if (isUserInfoEmpty(info)) {
+    if (credentials.user) {
+      next.user = {
+        ...credentials.user,
+        email: undefined,
+        first_name: undefined,
+        last_name: undefined,
+        username: undefined,
+      };
+    }
+  } else {
+    next.user = {
+      ...credentials.user,
+      email: info.email,
+      first_name: info.first_name,
+      last_name: info.last_name,
+      username: info.username,
+    };
+  }
+  return next;
+}
+
+/** Persist the display user block while preserving co-located credentials and unknown keys. */
 export async function saveUserInfo(
   info: StoredUserInfo,
   path = credentialPath(),

@@ -18,6 +18,8 @@ const signIn = vi.hoisted(() => ({
   persistError: undefined as unknown,
   whileWaiting: undefined as (() => void) | undefined,
   options: [] as string[],
+  snapshotGeneration: "gen-from-resolver",
+  snapshotOAuth: undefined as { access_token: string; login_id?: string } | undefined,
 }));
 vi.mock("../auth/resolver.js", () => ({
   resolveCredential: async () => ({
@@ -29,7 +31,13 @@ vi.mock("../auth/resolver.js", () => ({
   envCredentialVar: (source: string) => (source.startsWith("env") ? "HEYGEN_API_KEY" : undefined),
 }));
 vi.mock("../auth/store.js", () => ({
-  storeGeneration: async () => "gen-fallback",
+  readStoreSnapshot: async () => ({
+    generation: signIn.snapshotGeneration,
+    store: {
+      credentials: signIn.snapshotOAuth ? { oauth: signIn.snapshotOAuth } : {},
+      source: signIn.snapshotOAuth ? "file_json" : "absent",
+    },
+  }),
 }));
 vi.mock("../auth/client.js", () => ({
   AuthClient: class {
@@ -88,6 +96,8 @@ afterEach(() => {
     revoked: [],
     persistError: undefined,
     whileWaiting: undefined,
+    snapshotGeneration: "gen-from-resolver",
+    snapshotOAuth: undefined,
   });
 });
 
@@ -311,9 +321,21 @@ describe("a team member's checkout", () => {
     expect(await signInToOwnSpace(60_000, stop, switching)).toBe(true);
     expect(signIn.hints).toEqual(["me0123"]);
     expect(signIn.stored).toEqual([{ access_token: "own", refresh_token: "own_rt" }]);
+    expect(signIn.expectedGenerations).toEqual(["gen-from-resolver"]);
+    expect(signIn.persistOpts).toEqual([{ signal: stop }]);
     expect(switching).toHaveBeenCalledOnce();
     signedInAs("team-space");
     expect(await signInToOwnSpace(60_000, stop, switching)).toBe(false);
+  });
+
+  it("revokes the new login and skips switching when another sign-in won first", async () => {
+    signedInAs("me0123");
+    signIn.persistError = new Error("Your HeyGen login changed while this command ran");
+    const switching = vi.fn();
+    await expect(signInToOwnSpace(60_000, stop, switching)).rejects.toThrow(/login changed/);
+    expect(signIn.expectedGenerations).toEqual(["gen-from-resolver"]);
+    expect(signIn.revoked).toEqual(["own", "own_rt"]);
+    expect(switching).not.toHaveBeenCalled();
   });
 
   // fails without the fix: billing stopped while the browser was open, and the sign-in still stored its login.
@@ -341,15 +363,20 @@ describe("a team member's checkout", () => {
     expect(signIn.hints).toEqual([]);
   });
 
-  it("fences workspace sign-in with the captured generation and stop signal, revoking on LOGIN_CHANGED", async () => {
+  it("passes priorOAuth from the matching snapshot and never borrows a newer snapshot's login", async () => {
     signedInAs("me0123");
-    signIn.persistError = new Error("Your HeyGen login changed while this command ran");
-    const switching = vi.fn();
-    await expect(signInToOwnSpace(60_000, stop, switching)).rejects.toThrow(/login changed/);
-    expect(signIn.expectedGenerations).toEqual(["gen-from-resolver"]);
+    signIn.snapshotGeneration = "gen-from-resolver";
+    signIn.snapshotOAuth = { access_token: "prior-at", login_id: "login-1" };
+    await signInToOwnSpace(60_000, stop, vi.fn());
+    expect(signIn.persistOpts).toEqual([
+      { signal: stop, priorOAuth: { access_token: "prior-at", login_id: "login-1" } },
+    ]);
+
+    signIn.persistOpts.length = 0;
+    signIn.snapshotGeneration = "gen-newer-login";
+    signIn.snapshotOAuth = { access_token: "other-at", login_id: "login-2" };
+    await signInToOwnSpace(60_000, stop, vi.fn());
     expect(signIn.persistOpts).toEqual([{ signal: stop }]);
-    expect(signIn.revoked).toEqual(["own", "own_rt"]);
-    expect(switching).not.toHaveBeenCalled();
   });
 });
 
